@@ -362,16 +362,33 @@ class ErbSourceTest < ArchSpecTest
     end
   end
 
-  def test_gemspec_keeps_herb_and_prism_on_the_same_serialization
+  def test_program_and_comments_load_when_prism_differs_from_the_release_herb_bundles
+    with_project do |root|
+      path = "#{root}/source.erb"
+      write path, <<~ERB
+        <% # archspec:disable first.rule %>
+        <p><%= User.count # archspec:disable-line second.rule %></p>
+        <%# archspec:enable first.rule %>
+      ERB
+
+      matching = ArchSpec::Sources::Erb.new(path)
+      differing = Herb::PrismNodes.stub(:serialization_compatible?, false) { ArchSpec::Sources::Erb.new(path) }
+
+      assert_equal 3, matching.comments.size
+      assert_equal matching.comments, differing.comments
+      assert_equal matching.prism.inspect, differing.prism.inspect
+    end
+  end
+
+  def test_gemspec_pins_the_herb_minor_and_allows_prism_2_3_and_later
     spec = Gem::Specification.load(File.expand_path('../archspec.gemspec', __dir__))
     requirement = ->(name) { spec.dependencies.find { |dependency| dependency.name == name }.requirement }
 
-    refute requirement.call('herb').satisfied_by?(Gem::Version.new('0.11.1'))
-    assert requirement.call('herb').satisfied_by?(Gem::Version.new('0.11.2'))
-    assert requirement.call('herb').satisfied_by?(Gem::Version.new('0.11.3'))
-    refute requirement.call('herb').satisfied_by?(Gem::Version.new('0.11.4'))
-    refute requirement.call('prism').satisfied_by?(Gem::Version.new('2.0.0'))
-    assert requirement.call('prism').satisfied_by?(Gem::Version.new('2.1.0'))
+    refute requirement.call('herb').satisfied_by?(Gem::Version.new('0.11.3'))
+    assert requirement.call('herb').satisfied_by?(Gem::Version.new('0.12.0'))
+    refute requirement.call('herb').satisfied_by?(Gem::Version.new('0.13.0'))
     refute requirement.call('prism').satisfied_by?(Gem::Version.new('2.2.0'))
+    assert requirement.call('prism').satisfied_by?(Gem::Version.new('2.3.0'))
+    refute requirement.call('prism').satisfied_by?(Gem::Version.new('3.0.0'))
   end
 end
